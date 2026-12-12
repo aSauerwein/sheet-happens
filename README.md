@@ -2,7 +2,7 @@
 
 [![Container build and tests](https://github.com/aSauerwein/sheet-happens/actions/workflows/image.yaml/badge.svg)](https://github.com/aSauerwein/sheet-happens/actions/workflows/image.yaml)
 
-**Scan paper to PDF and print PDFs from a browser.** Sheet Happens is a self-hosted web app for network multifunction printers. Put a document on the flatbed or in the automatic document feeder, click **Scan & download**, and save the PDF. Drop one or more PDFs on **Print** to send them straight to the printer.
+**Scan paper to PDF and print PDFs from a browser.** Sheet Happens is a self-hosted web app for network multifunction printers. Put a document on the flatbed or in the automatic document feeder, click **Scan flatbed** or **Scan document feeder**, and save the PDF. Drop one or more PDFs on **Print** to send them straight to the printer.
 
 For the **HP LaserJet Pro MFP M127fn (CZ181A)** over Ethernet, use the HP backend below. The default generic backend uses eSCL (AirScan) and IPP with Ghostscript PCLm conversion. Neither backend requires a running CUPS server or a cloud account.
 
@@ -23,7 +23,7 @@ docker compose -f compose.hp.yaml up -d
 curl http://127.0.0.1:8080/status
 ```
 
-Open [Sheet Happens](http://127.0.0.1:8080), select **Flatbed**, and scan one sheet. Then drop a one-page PDF to check printing. If an earlier job is stuck, follow the recovery steps below first.
+Open [Sheet Happens](http://127.0.0.1:8080), click **Scan flatbed** to scan one sheet. Then drop a one-page PDF to check printing. If an earlier job is stuck, follow the recovery steps below first.
 
 The [setup helper](scripts/setup-hp.py) downloads HP's HPLIP 3.22.10 archive from OpenPrinting, checks its SHA-256 against the HP-signed copy, and displays the license. Type `ACCEPT` only if you agree. The helper reads the archive without executing its installer. HP's terms restrict redistribution, so the binaries stay in the local, Git-ignored `.hp-plugins/` directory. **Keep this folder private.** The [HP Compose file](compose.hp.yaml) mounts the files read-only and sets `HP_M127FN=1`. Reuse the same Compose file for subsequent starts and stops. The default Compose file selects the generic backend.
 

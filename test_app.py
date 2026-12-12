@@ -98,3 +98,13 @@ class Jobs(unittest.TestCase):
             self.assertEqual(result.status_code, code)
         connect.assert_called_once_with(("192.0.2.1", 9100), timeout=60)
         connect.return_value.__enter__.return_value.sendall.assert_called_once()
+
+    def test_scan_controls_and_logo(self):
+        with self.client.get("/") as page:
+            self.assertIn(b'data-source="Platen"', page.data)
+            self.assertIn(b'data-source="Feeder"', page.data)
+            self.assertNotIn(b"<select", page.data)
+            self.assertIn(b'src="/logo.png"', page.data)
+        with self.client.get("/logo.png") as logo:
+            self.assertEqual(logo.mimetype, "image/png")
+            self.assertTrue(logo.data.startswith(b"\x89PNG"))

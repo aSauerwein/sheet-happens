@@ -32,6 +32,11 @@ def index():
     return send_file("index.html")
 
 
+@app.get("/logo.png")
+def logo():
+    return send_file("docs/sheet-happens.png", max_age=86400)
+
+
 @app.get("/status")
 def status():
     try:
