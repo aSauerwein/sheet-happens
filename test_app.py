@@ -68,3 +68,33 @@ class Jobs(unittest.TestCase):
                     "/print", headers=headers, data=self.pdf, content_type="application/pdf"
                 )
                 self.assertEqual(response.status_code, expected_status)
+
+    @patch("app.native", True)
+    @patch("hp.subprocess.run")
+    def test_native_scan(self, run):
+        from PIL import Image
+        def scanner(cmd, cwd, **kwargs):
+            self.assertIn("--output-file=page-001.png", cmd)
+            self.assertNotIn("-y", cmd)
+            Image.new("RGB", (8, 8)).save(cwd / "page-001.png")
+            return Mock(returncode=0)
+        run.side_effect = scanner
+        result = self.client.post("/scan?source=Platen", headers=headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(PdfReader(io.BytesIO(result.data)).pages), 1)
+
+    @patch("app.native", True)
+    @patch("hp.time.sleep")
+    @patch("hp.socket.create_connection")
+    @patch("hp.state")
+    @patch("hp.subprocess.run")
+    def test_native_print(self, run, state, connect, sleep):
+        def convert(cmd, stdout, **kwargs):
+            stdout.write(b"%PDF-1.7\n%PCLm 1.0")
+        run.side_effect = convert
+        state.side_effect = ["processing", "ready", "processing", "ready"]
+        for code in (409, 200):
+            result = self.client.post("/print", headers=headers, data=self.pdf, content_type="application/pdf")
+            self.assertEqual(result.status_code, code)
+        connect.assert_called_once_with(("192.0.2.1", 9100), timeout=60)
+        connect.return_value.__enter__.return_value.sendall.assert_called_once()

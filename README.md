@@ -4,7 +4,13 @@
 
 **Scan paper to PDF and print PDFs from a browser.** Sheet Happens is a self-hosted web app for network multifunction printers. Put a document on the flatbed or in the automatic document feeder, click **Scan & download**, and save the PDF. Drop one or more PDFs on **Print** to send them straight to the printer.
 
-Built for the **HP LaserJet Pro MFP M127fn (CZ181A)** over Ethernet. The server talks to the device over eSCL (AirScan) and IPP. It uses Ghostscript to convert PDFs to PCLm, so the printer doesn't need native PDF printing. No CUPS server, HP plug-in, cloud account or USB passthrough required.
+For the **HP LaserJet Pro MFP M127fn (CZ181A)** over Ethernet, use the HP backend below. The default generic backend uses eSCL (AirScan) and IPP with Ghostscript PCLm conversion. Neither backend requires a running CUPS server or a cloud account.
+
+### HP LaserJet Pro MFP M127fn
+
+On this model, the eSCL status endpoint works but job creation returned HTTP 404. Generic IPP jobs stalled even though Validate-Job succeeded. **Use HP_M127FN=1 with the matching HP plug-ins** for this printer. We verified a 300 dpi flatbed scan and one printed page using HPAIO and HPCUPS on Linux. Feeder behavior is unverified.
+
+The container includes open-source HPLIP tools. HP's separately licensed binary plug-ins are excluded. After accepting HP's terms, install the matching plug-ins privately for your HPLIP version (3.22.10 on Debian trixie). Mount the scan and print plug-in directories at `/usr/share/hplip/scan/plugins` (bb_soapht.so) and `/usr/share/hplip/prnt/plugins` (hbpl1.so), plus the matching HP installation state at `/var/lib/hp/hplip.state`. Set HP_M127FN=1 in the app container environment. Allow TCP ports 80, 8289 and 9100 and UDP 161 to the printer. Use a single replica. The HP path uses scanimage for capture and cupsfilter with the model PPD for JetDirect printing.
 
 > **Printing starts immediately**, including when you choose files in the file picker. There is no confirmation dialog. Start with a one-page test document.
 
@@ -29,9 +35,9 @@ The check uses only the Python standard library. It reads device capabilities wi
 
 The checker tries several endpoints for diagnosis. The app currently uses only the endpoints listed above. AirPrint support alone doesn't guarantee PCLm. Printers that only accept URF, PWG Raster or native PDF need a different print path.
 
-On the M127fn, live checks confirmed the scanner capabilities, status and IPP Validate-Job acceptance for PCLm. Physical output and feeder behavior still need verification. Other models with matching protocols are candidates for testing. [Report compatibility](https://github.com/aSauerwein/sheet-happens/issues) with your model, firmware and results. Remove IP addresses, serial numbers and document contents first.
+These checks are for the generic backend. Advertised capabilities alone do not confirm hardware compatibility. [Report compatibility](https://github.com/aSauerwein/sheet-happens/issues) with your model, firmware and results. Remove IP addresses, serial numbers and document contents first.
 
-## Quick start with Docker Compose
+## Generic backend quick start with Docker Compose
 
 From the checkout above, with PRINTER_IP exported, run:
 
@@ -46,7 +52,7 @@ Open **[Sheet Happens](http://127.0.0.1:8080)**. Compose builds from source and 
 
 - **Scan** uses A4, 300 dpi and color. The feeder reads up to 35 single-sided sheets into one PDF. Check the page count before discarding originals.
 - **Print** fits each page to A4, one copy, monochrome on the M127fn. Use unlocked PDFs up to 30 MiB and 50 pages each. Files are submitted sequentially.
-- **Status** reflects scanner availability. A print acceptance means the printer acknowledged the job. Check its display or queue before retrying a stalled job.
+- **Status** reflects scanner availability in generic mode and device state in HP mode. A print acceptance means the printer acknowledged the job. Check its display or queue before retrying a stalled job.
 - **Storage** is temporary. There is no document library or durable queue. Large jobs can require substantial temporary space.
 
 ## Network and privacy

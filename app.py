@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
+import hp
 import requests
 from flask import Flask, Response, request, send_file
 from pypdf import PdfReader, PdfWriter
@@ -20,6 +21,7 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024**2
 host = str(ipaddress.IPv4Address(os.environ["PRINTER_IP"]))
 base = f"http://{host}/eSCL"
+native = os.getenv("HP_M127FN") == "1"
 lock = threading.Lock()
 net = requests.Session()
 net.trust_env = False
@@ -37,7 +39,11 @@ def status():
         if r.status_code != 200:
             return dict(state="Offline", loaded=False)
         root = ElementTree.fromstring(r.content)
-        return dict(state=root.findtext(".//{*}State") or "Unknown",
+        state = root.findtext(".//{*}State") or "Unknown"
+        if native:
+            engine = hp.state(net, host)
+            state = {"ready": "Idle", "processing": "Printing", "scanProcessing": "Scanning"}.get(engine, engine)
+        return dict(state=state,
                     loaded=root.findtext(".//{*}AdfState") == "ScannerAdfLoaded")
     except (requests.RequestException, ElementTree.ParseError):
         return dict(state="Offline", loaded=False)
@@ -77,9 +83,11 @@ def print_pdf(folder):
             return "Use an unlocked PDF with 1–50 pages.", 400
     except (PyPdfError, ValueError):
         return "Choose a valid PDF.", 400
+    if native:
+        return hp.print_file(net, host, source, folder)
     output = folder / "output.pclm"
     subprocess.run(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dPDFSTOPONERROR",
-                    "-sDEVICE=pclm", "-r600", "-sPAPERSIZE=a4", "-dFIXEDMEDIA",
+                    "-sDEVICE=pclm8", "-dStripHeight=128", "-sCompression=RLE", "-r600", "-sPAPERSIZE=a4", "-dFIXEDMEDIA",
                     "-dPDFFitPage", f"-sOutputFile={output}", str(source)],
                    check=True, timeout=120, stdin=subprocess.DEVNULL)
     with (folder / "job").open("w+b") as job:
@@ -94,6 +102,12 @@ def scan(folder):
     source = request.args.get("source", "Platen")
     if source not in ("Platen", "Feeder"):
         return "Invalid source", 400
+    if native:
+        try:
+            pdf = hp.scan_pdf(host, source, folder)
+        except RuntimeError as err:
+            return f"{err}. Check the paper source and printer display.", 502
+        return Response(pdf, mimetype="application/pdf", headers={"Cache-Control": "no-store"})
     settings = f"""<scan:ScanSettings xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03"
       xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm">
       <pwg:Version>1.0</pwg:Version><scan:Intent>Document</scan:Intent>
@@ -108,7 +122,7 @@ def scan(folder):
                       headers={"Content-Type": "text/xml"}, allow_redirects=False)
     path = urlsplit(result.headers.get("Location", "")).path.rstrip("/")
     if result.status_code != 201 or not re.fullmatch(r"/eSCL/ScanJobs/[\w.-]+", path):
-        return "Scan refused. Check the paper source and printer display.", 502
+        return f"Scanner refused the job (HTTP {result.status_code}). Check eSCL support and paper source.", 502
     job = f"http://{host}{path}"
     writer = PdfWriter()
     try:
@@ -143,7 +157,7 @@ def run(action):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             return (scan if action == "scan" else print_pdf)(Path(tmp))
-    except (requests.RequestException, subprocess.SubprocessError, PyPdfError, OSError, ValueError):
+    except (requests.RequestException, subprocess.SubprocessError, PyPdfError, OSError, ValueError, ElementTree.ParseError):
         app.logger.exception("Job failed")
         return "Job failed. Check the printer before retrying.", 502
     finally:

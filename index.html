@@ -61,9 +61,9 @@ async function run(list){
     a.href=URL.createObjectURL(await r.blob());a.download='scan-'+Date.now()+'.pdf';a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),60000)
    }
-   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Accepted by printer\n':'PDF downloaded')
+   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Sent to printer\n':'PDF downloaded')
   }
- }catch(e){log.textContent+='\n'+e.message}
+ }catch(e){log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,e.message)}
  finally{drop.disabled=$('#scan').disabled=false;refresh()}
 }
 $('#scan').onclick=()=>run([null])
