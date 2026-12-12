@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheet Happens · Scan and print PDFs</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f4ef;color:#193936;font:16px system-ui;margin:0}
+main{width:min(920px,92%);margin:9vh auto}header,section{display:flex;align-items:center;justify-content:space-between;gap:20px}
+header{border-bottom:1px solid #ced5cd;padding-bottom:22px;font-weight:600}
+#state{background:#dbeae0;padding:7px 14px;border-radius:20px;font-size:14px}
+h1{font-size:clamp(38px,6vw,64px);letter-spacing:-.055em;font-weight:550;margin:36px 0}
+article{background:white;border:1px solid #dfe4de;border-radius:22px;padding:32px;flex:1;width:100%}
+h2{font-size:29px;letter-spacing:-.04em;margin:20px 0 6px}p{color:#59706c;margin:0 0 26px}
+svg{width:46px;height:46px;stroke:#127561;stroke-width:1.55;fill:none;stroke-linejoin:round;stroke-linecap:round}
+button,select{width:100%;font:inherit;border-radius:12px;padding:14px;cursor:pointer;height:54px}
+select{background:white;color:inherit;border:1px solid #cdd7d3;margin-bottom:12px}
+button{color:white;background:#126756;border:0;font-weight:600}button:hover{filter:brightness(.93)}
+#drop{height:120px;color:#126756;border:2px dashed #9abfb1;background:#eff8f3}
+#drop.over{background:#c9efda}button:disabled{opacity:.55;cursor:wait}output{display:block;margin:22px 4px;overflow-wrap:anywhere;white-space:pre-line}
+@media(max-width:700px){section{flex-direction:column}main{margin:4vh auto}article{padding:24px}}
+</style>
+<main>
+<header>Network printer &amp; scanner <span id="state">Checking…</span></header>
+<h1>Sheet Happens</h1>
+<section>
+<article>
+<svg viewBox="0 0 32 32"><path d="M4 16h24l2 9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM4 12l22-9M8 22h2m5 0h9"/></svg>
+<h2>Scan</h2><p>A4 · 300 dpi · Color PDF</p>
+<select aria-label="Paper source" id="source"><option value="Platen">Flatbed</option><option value="Feeder">Document feeder</option></select>
+<button id="scan">Scan &amp; download ↓</button>
+</article>
+<article>
+<svg viewBox="0 0 32 32"><path d="M8 11V3h16v8M8 23H3V11h26v12h-5M8 19h16v10H8zM23 15h2M12 24h8"/></svg>
+<h2>Print</h2><p>A4 · Black &amp; white · One copy</p>
+<button id="drop">Drop PDFs to print immediately<br><small>or click to choose files</small></button>
+<input id="files" hidden type="file" accept="application/pdf,.pdf" multiple>
+</article>
+</section>
+<output aria-live="polite"></output>
+</main>
+<script>
+const $=s=>document.querySelector(s), drop=$('#drop'), files=$('#files'), log=$('output')
+async function refresh(){
+ try{const r=await (await fetch('/status')).json(); $('#state').textContent=r.state+(r.loaded?' · Feeder loaded':'')}
+ catch{$('#state').textContent='Unavailable'}
+}
+refresh();setInterval(refresh,20000)
+async function run(list){
+ if(drop.disabled)return
+ drop.disabled=$('#scan').disabled=true
+ log.textContent=''
+ try{
+  for(const file of list){
+   const label=file?file.name:'Scan'
+   if(file && (!/\.pdf$/i.test(file.name)||file.size>30*1024**2))throw Error('Choose PDFs up to 30 MiB each.')
+   log.textContent+=label+' · '+(file?'Sending…':'Scanning…')
+   const headers={'X-Printer':'1'}
+   if(file)headers['Content-Type']='application/pdf'
+   const r=await fetch(file?'/print':'/scan?source='+$('#source').value,{method:'POST',headers,body:file})
+   if(!r.ok)throw Error(r.status===500?'Job failed. Check printer.':await r.text())
+   if(!file){
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(await r.blob());a.download='scan-'+Date.now()+'.pdf';a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+   }
+   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Accepted by printer\n':'PDF downloaded')
+  }
+ }catch(e){log.textContent+='\n'+e.message}
+ finally{drop.disabled=$('#scan').disabled=false;refresh()}
+}
+$('#scan').onclick=()=>run([null])
+drop.onclick=()=>files.click()
+files.onchange=()=>{run([...files.files]);files.value=''}
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>e.preventDefault()
+drop.ondragenter=()=>drop.classList.add('over')
+drop.ondragleave=()=>drop.classList.remove('over')
+drop.ondrop=e=>{drop.classList.remove('over');run([...e.dataTransfer.files])}
+</script></html>

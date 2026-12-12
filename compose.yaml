@@ -1,0 +1,13 @@
+services:
+  sheet-happens:
+    build: .
+    environment:
+      PRINTER_IP: ${PRINTER_IP:?Set PRINTER_IP to the printer IPv4 address}
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1536m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

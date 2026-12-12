@@ -1,0 +1,55 @@
+name: Sheet Happens image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/asauerwein/sheet-happens
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: Test image
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD/test_app.py,target=/app/test_app.py,readonly" \
+            --mount "type=bind,source=$PWD/test_check.py,target=/app/test_check.py,readonly" \
+            "$IMAGE:sha-$GITHUB_SHA" python -m unittest -v
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish image
+        if: github.event_name == 'push'
+        run: |
+          image_tag="sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            image_tag="${GITHUB_REF_NAME#v}"
+            docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:$image_tag"
+          fi
+          docker push "$IMAGE:$image_tag"
