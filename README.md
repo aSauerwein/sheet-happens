@@ -6,15 +6,43 @@
 
 For the **HP LaserJet Pro MFP M127fn (CZ181A)** over Ethernet, use the HP backend below. The default generic backend uses eSCL (AirScan) and IPP with Ghostscript PCLm conversion. Neither backend requires a running CUPS server or a cloud account.
 
-### HP LaserJet Pro MFP M127fn
+## HP LaserJet Pro MFP M127fn
 
-On this model, the eSCL status endpoint works but job creation returned HTTP 404. Generic IPP jobs stalled even though Validate-Job succeeded. **Use HP_M127FN=1 with the matching HP plug-ins** for this printer. We verified a 300 dpi flatbed scan and one printed page using HPAIO and HPCUPS on Linux. Feeder behavior is unverified.
+**Scan refused with HTTP 404? Stuck on “Printing”?** On our M127fn, the scanner reported Idle and the printer accepted IPP Validate-Job, but neither operation worked through the generic backend. Use the HP setup below. It produced a one-page flatbed PDF and a physical test print. The automatic document feeder is still unverified.
 
-The container includes open-source HPLIP tools. HP's separately licensed binary plug-ins are excluded. After accepting HP's terms, install the matching plug-ins privately for your HPLIP version (3.22.10 on Debian trixie). Mount the scan and print plug-in directories at `/usr/share/hplip/scan/plugins` (bb_soapht.so) and `/usr/share/hplip/prnt/plugins` (hbpl1.so), plus the matching HP installation state at `/var/lib/hp/hplip.state`. Set HP_M127FN=1 in the app container environment. Allow TCP ports 80, 8289 and 9100 and UDP 161 to the printer. Use a single replica. The HP path uses scanimage for capture and cupsfilter with the model PPD for JetDirect printing.
+### Quick start for the M127fn
+
+Use Linux amd64, Python 3 and Docker Compose v2. Replace the example IPv4 address with your printer's address. Run these commands on the Docker host.
+
+```sh
+git clone https://github.com/aSauerwein/sheet-happens.git
+cd sheet-happens
+export PRINTER_IP=192.0.2.1
+python3 scripts/setup-hp.py
+docker compose -f compose.hp.yaml up -d
+curl http://127.0.0.1:8080/status
+```
+
+Open [Sheet Happens](http://127.0.0.1:8080), select **Flatbed**, and scan one sheet. Then drop a one-page PDF to check printing. If an earlier job is stuck, follow the recovery steps below first.
+
+The [setup helper](scripts/setup-hp.py) downloads HP's HPLIP 3.22.10 archive from OpenPrinting, checks its SHA-256 against the HP-signed copy, and displays the license. Type `ACCEPT` only if you agree. The helper reads the archive without executing its installer. HP's terms restrict redistribution, so the binaries stay in the local, Git-ignored `.hp-plugins/` directory. **Keep this folder private.** The [HP Compose file](compose.hp.yaml) mounts the files read-only and sets `HP_M127FN=1`. Reuse the same Compose file for subsequent starts and stops. The default Compose file selects the generic backend.
+
+### What fixed the M127fn
+
+| Symptom | Working path |
+| --- | --- |
+| eSCL status works but POST /eSCL/ScanJobs returns 404 | HPAIO via scanimage and HP's bb_soapht.so over TCP 8289. The app combines the images into a PDF. |
+| The printer stays on “Printing” with zero completed pages and spool-area-full-report | HPCUPS via cupsfilter, the M127fn PPD and HP's hbpl1.so. Send the resulting printer data over JetDirect on TCP 9100. |
+| The scanner reports Idle while a print job is stuck | HP mode reads the device's overall status from /DevMgmt/ProductStatusDyn.xml on TCP 80. |
+| scanimage rejects 297 mm as an invalid height | Set width to 210 mm and leave height at the flatbed default. Our scanner reported a maximum of 296.926 mm. |
+
+**Recover a stuck queue.** Stop submitting files. Cancel the stalled job at the printer, check for other pending jobs and wait for Ready. If it stays stuck, power-cycle the printer after checking that no one else is using it. In our tests a restart cleared the blocked connection. Changing the print driver and transport fixed subsequent output. Check for an existing print before retrying to avoid duplicates.
+
+**Network and Kubernetes.** Allow the container to reach the printer on TCP 80, 8289 and 9100 and UDP 161. Use a single replica. For Kubernetes, provision the files privately and use the exact mount paths in [compose.hp.yaml](compose.hp.yaml). Match plug-in versions to the image's HPLIP version when upgrading. The pinned image uses Debian trixie and HPLIP 3.22.10.
 
 > **Printing starts immediately**, including when you choose files in the file picker. There is no confirmation dialog. Start with a one-page test document.
 
-## Will my printer work?
+## Generic printer compatibility
 
 The server needs network access to a single printer at a stable IPv4 address. Run the read-only compatibility check from a machine on that network. Replace the example address throughout this guide with your printer's address.
 
@@ -63,7 +91,7 @@ There is **no built-in authentication**. Anyone who can reach the app can start 
 
 The [image workflow](.github/workflows/image.yaml) builds Linux amd64 containers at `ghcr.io/asauerwein/sheet-happens`. Main builds use `sha-<commit>` tags and version tags such as v0.2.0 publish 0.2.0. If registry access is unavailable, build the Dockerfile and push it to your own registry.
 
-Use one replica, one Gunicorn worker and a Recreate deployment strategy. The job lock is local to the process. Set PRINTER_IP, expose TCP 8080 through a ClusterIP Service and mount writable scratch space at /tmp. The image runs as UID 65534. No persistent volume is required. Allow outbound TCP 80 and 631 to the device.
+Use one replica, one Gunicorn worker and a Recreate deployment strategy. The job lock is local to the process. Set PRINTER_IP, expose TCP 8080 through a ClusterIP Service and mount writable scratch space at /tmp. The image runs as UID 65534. No persistent volume is required. In generic mode, allow outbound TCP 80 and 631 to the device. For the M127fn, use the HP network settings above.
 
 To test connectivity from a pod, edit the example address in [probe/kustomization.yaml](probe/kustomization.yaml), then run in your intended namespace:
 
@@ -85,4 +113,4 @@ python3 -m venv .venv
 .venv/bin/gunicorn -b 127.0.0.1:8080 --threads 4 --workers 1 app:app
 ```
 
-Tests use simulated device responses and real PDF conversion. CI runs them inside the built container with networking disabled. If the device shows Offline, check the address and routing from the server. If printing works but scanning fails, check eSCL access and the selected paper source separately.
+Tests use simulated device responses and real PDF conversion. CI runs them inside the built container with networking disabled. If the device shows Offline, check the address and routing from the server. If printing works but scanning fails, check the selected paper source and the scan protocol for your backend.

@@ -5,3 +5,7 @@
 **/__pycache__
 
 .env
+
+.hp-plugins/
+HP-PLUGIN-LICENSE.local.txt
+hplip-*-plugin.run*

@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 
 .env
+
+.hp-plugins/
+HP-PLUGIN-LICENSE.local.txt
+hplip-*-plugin.run*

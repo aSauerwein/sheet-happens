@@ -1,0 +1,31 @@
+services:
+  sheet-happens:
+    image: ghcr.io/asauerwein/sheet-happens:0.3.0@sha256:73db316d76f4243d73edcc62e1ace4dfe25e38457ed73efa29ef599082645aea
+    platform: linux/amd64
+    environment:
+      PRINTER_IP: ${PRINTER_IP:?Set PRINTER_IP to the printer IPv4 address}
+      HP_M127FN: "1"
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1536m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: ./.hp-plugins/bb_soapht.so
+        target: /usr/share/hplip/scan/plugins/bb_soapht.so
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./.hp-plugins/hbpl1.so
+        target: /usr/share/hplip/prnt/plugins/hbpl1.so
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./.hp-plugins/hplip.state
+        target: /var/lib/hp/hplip.state
+        read_only: true
+        bind: {create_host_path: false}
