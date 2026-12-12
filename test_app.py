@@ -104,7 +104,7 @@ class Jobs(unittest.TestCase):
             self.assertIn(b'data-source="Platen"', page.data)
             self.assertIn(b'data-source="Feeder"', page.data)
             self.assertNotIn(b"<select", page.data)
-            self.assertIn(b'src="/logo.png"', page.data)
+            self.assertIn(b'src="./logo.png"', page.data)
         with self.client.get("/logo.png") as logo:
             self.assertEqual(logo.mimetype, "image/png")
             self.assertTrue(logo.data.startswith(b"\x89PNG"))
@@ -117,3 +117,36 @@ class Jobs(unittest.TestCase):
             b"<ScannerStatus><State>Idle</State><AdfState>ScannerAdfEmpty</AdfState></ScannerStatus>"
         ))
         self.assertEqual(self.client.get("/status").json, {"state": "Idle", "loaded": True})
+
+    def test_shared_scan_history(self):
+        import tempfile
+        from history import History, TTL
+        from flask import Response
+        with tempfile.TemporaryDirectory() as tmp, patch("app.history", History(tmp)), \
+                patch("history.time.time") as clock, patch("app.scan") as scan:
+            clock.return_value = 1800000000
+            scan.return_value = Response(self.pdf, mimetype="application/pdf")
+            self.client.post("/scan?source=Platen", headers=headers)
+            clock.return_value += 30
+            self.client.post("/scan?source=Feeder", headers=headers)
+            other = app.test_client()
+            rows = other.get("/history").json["scans"]
+            self.assertEqual([r["source"] for r in rows], ["Feeder", "Platen"])
+            self.assertNotIn("path", rows[0])
+            link = "/history/" + rows[1]["id"]
+            with other.get(link) as r:
+                self.assertEqual(r.data, self.pdf)
+                self.assertTrue(r.cache_control.no_store)
+            clock.return_value = 1800000000 + TTL
+            self.assertEqual(other.get(link).status_code, 404)
+            self.assertEqual(len(History(tmp).entries()), 1)
+            clock.return_value += 30
+            self.assertEqual(other.get("/history").json["scans"], [])
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_no_failed_scans_or_prints_saved(self):
+        with patch("app.history") as history, patch("app.scan", return_value=("Failed", 502)), \
+                patch("app.print_pdf", return_value="Sent"):
+            self.client.post("/scan", headers=headers)
+            self.client.post("/print", headers=headers)
+            history.save.assert_not_called()

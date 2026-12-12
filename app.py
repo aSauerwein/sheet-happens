@@ -10,9 +10,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
+from history import History
 import hp
 import requests
-from flask import Flask, Response, request, send_file
+from flask import Flask, Response, request, send_file, jsonify, abort
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
 from probe.check import field
@@ -25,6 +26,37 @@ native = os.getenv("HP_M127FN") == "1"
 lock = threading.Lock()
 net = requests.Session()
 net.trust_env = False
+
+
+history = History(os.environ["SCAN_HISTORY_DIR"]) if os.getenv("SCAN_HISTORY_DIR") else None
+if history:
+    history.start()
+
+
+@app.get("/history")
+def list_history():
+    rows = history.entries() if history else []
+    response = jsonify(enabled=history is not None, scans=[
+        {key: value for key, value in row.items() if key != "path"} for row in rows
+    ])
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/history/<key>")
+def download_history(key):
+    if history:
+        for row in history.entries():
+            if row["id"] == key:
+                try:
+                    response = send_file(row["path"].resolve(), mimetype="application/pdf",
+                                         as_attachment=True, download_name=f"scan-{int(row['created']*1000)}.pdf",
+                                         conditional=False, etag=False)
+                except FileNotFoundError:
+                    break
+                response.headers["Cache-Control"] = "no-store"
+                return response
+    abort(404)
 
 
 @app.get("/")
@@ -163,7 +195,16 @@ def run(action):
         return "Printer busy. Try again shortly.", 409
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            return (scan if action == "scan" else print_pdf)(Path(tmp))
+            if action == "print":
+                return print_pdf(Path(tmp))
+            result = scan(Path(tmp))
+            if history and isinstance(result, Response) and result.status_code == 200:
+                try:
+                    history.save(result.get_data(), request.args.get("source", "Platen"))
+                except OSError:
+                    app.logger.exception("Could not save scan history")
+                    result.headers["X-History-Error"] = "1"
+            return result
     except (requests.RequestException, subprocess.SubprocessError, PyPdfError, OSError, ValueError, ElementTree.ParseError):
         app.logger.exception("Job failed")
         return "Job failed. Check the printer before retrying.", 502

@@ -6,6 +6,12 @@
 
 For the **HP LaserJet Pro MFP M127fn (CZ181A)** over Ethernet, use the HP backend below. The default generic backend uses eSCL (AirScan) and IPP with Ghostscript PCLm conversion. Neither backend requires a running CUPS server or a cloud account.
 
+## Home Assistant
+
+[![Add the Sheet Happens app repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FaSauerwein%2Fhassio-addons)
+
+Confirm **Add**, find **Sheet Happens** in the app store and install it. See the [app guide](https://github.com/aSauerwein/hassio-addons/tree/main/sheet-happens) to connect to an existing server or run it directly inside Home Assistant.
+
 ## HP LaserJet Pro MFP M127fn
 
 **Scan refused with HTTP 404? Stuck on “Printing”?** On our M127fn, the scanner reported Idle and the printer accepted IPP Validate-Job, but neither operation worked through the generic backend. Use the HP setup below. It produced a one-page flatbed PDF and a physical test print. The automatic document feeder is still unverified.
@@ -81,7 +87,11 @@ Open **[Sheet Happens](http://127.0.0.1:8080)**. Compose builds from source and 
 - **Scan** uses A4, 300 dpi and color. The feeder reads up to 35 single-sided sheets into one PDF. Check the page count before discarding originals.
 - **Print** fits each page to A4, one copy, monochrome on the M127fn. Use unlocked PDFs up to 30 MiB and 50 pages each. Files are submitted sequentially.
 - **Status** reflects scanner availability in generic mode and device state in HP mode. A print acceptance means the printer acknowledged the job. Check its display or queue before retrying a stalled job.
-- **Storage** is temporary. There is no document library or durable queue. Large jobs can require substantial temporary space.
+- **Storage** is temporary by default. Large jobs can require substantial scratch space.
+
+## Shared scan history
+
+Set `SCAN_HISTORY_DIR` to a dedicated writable directory to enable history. Mount a persistent volume there if scans should survive restarts. Keep it out of backups. Everyone who can open the site can download all successful scans from the last 24 hours. Print uploads are never saved to history. Direct links expire after 24 hours. While running, the service removes expired files at least once per minute and also cleans up on startup. Files downloaded to your own device are unaffected.
 
 ## Network and privacy
 

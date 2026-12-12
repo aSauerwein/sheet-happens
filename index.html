@@ -18,10 +18,18 @@ button{color:white;background:#126756;border:0;font-weight:600}button:hover{filt
 #drop{height:120px;color:#126756;border:2px dashed #9abfb1;background:#eff8f3}
 #drop.over{background:#c9efda}button:disabled{opacity:.55;cursor:wait}output{display:block;margin:22px 4px;overflow-wrap:anywhere;white-space:pre-line}
 @media(max-width:700px){section{flex-direction:column}main{margin:2vh auto}header{padding:10px 16px}article{padding:20px}#state{font-size:12px;padding:6px 10px}}
+#history{margin-top:20px}#history h2{margin-top:0;font-size:24px}
+#history p{margin:6px 0 0;font-size:15px}#scans{list-style:none;padding:0;margin:0}
+#scans li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-top:1px solid #dfe4de}
+#scans li:first-child{margin-top:20px}#scans li:last-child{padding-bottom:0}
+#scans small{display:block;color:#59706c;margin-top:4px}
+#scans a{color:#126756;font-size:14px;font-weight:650;text-decoration:none;padding:12px;background:#eff8f3;border-radius:10px;text-align:center}
+#scans a:hover{text-decoration:underline}#empty:not(:empty){margin-top:20px;color:#59706c}
+output:empty{display:none}
 </style>
 <main>
 <header>
-<h1><img src="/logo.png" width="1774" height="887" alt="Sheet Happens"></h1>
+<h1><img src="./logo.png" width="1774" height="887" alt="Sheet Happens"></h1>
 <span id="state">Checking…</span>
 </header>
 <section>
@@ -39,11 +47,52 @@ button{color:white;background:#126756;border:0;font-weight:600}button:hover{filt
 </article>
 </section>
 <output aria-live="polite"></output>
+<article id="history" hidden>
+<h2>Scan history</h2>
+<p>Anyone with access to this site can download scans for 24 hours.</p>
+<div id="empty"></div>
+<ul id="scans"></ul>
+</article>
 </main>
 <script>
 const $=s=>document.querySelector(s), drop=$('#drop'), files=$('#files'), log=$('output')
+async function loadHistory(){
+ try{
+  const response=await fetch('./history',{cache:'no-store'})
+  if(!response.ok)throw Error()
+  const {enabled,scans}=await response.json()
+  $('#history').hidden=!enabled
+  if(!enabled)return
+  const rows=scans.map(scan=>{
+   const row=document.createElement('li')
+   const info=document.createElement('div')
+   const title=document.createElement('strong')
+   title.textContent=scan.source==='Platen'?'Flatbed':'Document feeder'
+   const details=document.createElement('small')
+   const date=new Date(scan.created*1000)
+   const size=scan.size<1048576?Math.ceil(scan.size/1024)+' KB':(scan.size/1048576).toFixed(1)+' MB'
+   details.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+' · '+size
+   info.append(title,details)
+   const link=document.createElement('a')
+   link.href='./history/'+scan.id
+   link.textContent='Download PDF ↓'
+   link.setAttribute('aria-label','Download '+title.textContent+' PDF from '+date.toLocaleString())
+   link.download=''
+   row.append(info,link)
+   return row
+  })
+  $('#scans').replaceChildren(...rows)
+  $('#empty').textContent=rows.length?'':'No scans in the last 24 hours.'
+ }catch{
+  $('#scans').replaceChildren()
+  $('#empty').textContent='Scan history is temporarily unavailable.'
+ }
+}
+loadHistory()
+setInterval(loadHistory,30000)
+window.addEventListener('focus',loadHistory)
 async function refresh(){
- try{const r=await (await fetch('/status')).json(); $('#state').textContent=r.state+(r.loaded?' · Feeder loaded':'')}
+ try{const r=await (await fetch('./status')).json(); $('#state').textContent=r.state+(r.loaded?' · Feeder loaded':'')}
  catch{$('#state').textContent='Unavailable'}
 }
 refresh();setInterval(refresh,20000)
@@ -63,14 +112,15 @@ async function run(list,source){
    log.textContent+=label+' · '+(file?'Sending…':'Scanning…')
    const headers={'X-Printer':'1'}
    if(file)headers['Content-Type']='application/pdf'
-   const r=await fetch(file?'/print':'/scan?source='+source,{method:'POST',headers,body:file})
+   const r=await fetch(file?'./print':'./scan?source='+source,{method:'POST',headers,body:file})
    if(!r.ok)throw Error(r.status===500?'Job failed. Check printer.':await r.text())
    if(!file){
     const a=document.createElement('a')
     a.href=URL.createObjectURL(await r.blob());a.download='scan-'+Date.now()+'.pdf';a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+    loadHistory()
    }
-   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Sent to printer\n':'PDF downloaded')
+   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Sent to printer\n':r.headers.has('X-History-Error')?'PDF downloaded, but history could not be saved':'PDF downloaded')
   }
  }catch(e){log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,e.message)}
  finally{busy(false);refresh()}
