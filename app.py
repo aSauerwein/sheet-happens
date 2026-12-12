@@ -45,11 +45,13 @@ def status():
             return dict(state="Offline", loaded=False)
         root = ElementTree.fromstring(r.content)
         state = root.findtext(".//{*}State") or "Unknown"
+        loaded = root.findtext(".//{*}AdfState") == "ScannerAdfLoaded"
         if native:
             engine = hp.state(net, host)
-            state = {"ready": "Idle", "processing": "Printing", "scanProcessing": "Scanning"}.get(engine, engine)
-        return dict(state=state,
-                    loaded=root.findtext(".//{*}AdfState") == "ScannerAdfLoaded")
+            loaded = engine == "scannerAdfLoaded" or loaded
+            state = {"ready": "Idle", "processing": "Printing", "scanProcessing": "Scanning",
+                     "scannerAdfLoaded": "Idle"}.get(engine, engine)
+        return dict(state=state, loaded=loaded)
     except (requests.RequestException, ElementTree.ParseError):
         return dict(state="Offline", loaded=False)
 

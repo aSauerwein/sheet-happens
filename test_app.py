@@ -108,3 +108,12 @@ class Jobs(unittest.TestCase):
         with self.client.get("/logo.png") as logo:
             self.assertEqual(logo.mimetype, "image/png")
             self.assertTrue(logo.data.startswith(b"\x89PNG"))
+
+    @patch("app.native", True)
+    @patch("hp.state", return_value="scannerAdfLoaded")
+    @patch("app.net")
+    def test_hp_feeder_loaded(self, net, state):
+        net.get.return_value = Mock(status_code=200, content=(
+            b"<ScannerStatus><State>Idle</State><AdfState>ScannerAdfEmpty</AdfState></ScannerStatus>"
+        ))
+        self.assertEqual(self.client.get("/status").json, {"state": "Idle", "loaded": True})
