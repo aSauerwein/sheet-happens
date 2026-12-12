@@ -1,4 +1,4 @@
-# Sheet Happens
+![Sheet Happens — browser-based scanning and printing](docs/sheet-happens.png)
 
 [![Container build and tests](https://github.com/aSauerwein/sheet-happens/actions/workflows/image.yaml/badge.svg)](https://github.com/aSauerwein/sheet-happens/actions/workflows/image.yaml)
 
