@@ -3,6 +3,7 @@ services:
     build: .
     environment:
       PRINTER_IP: ${PRINTER_IP:?Set PRINTER_IP to the printer IPv4 address}
+      TZ: ${TZ:-UTC}
     ports:
       - "127.0.0.1:8080:8080"
     read_only: true

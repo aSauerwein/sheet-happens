@@ -1,5 +1,5 @@
 FROM python:3.13-slim-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends ghostscript cups cups-filters printer-driver-hpcups sane-utils libsane-hpaio && rm -rf /var/lib/apt/lists/* && gs -h | grep -w pclm
+RUN apt-get update && apt-get install -y --no-install-recommends ghostscript cups cups-filters printer-driver-hpcups sane-utils libsane-hpaio tzdata && rm -rf /var/lib/apt/lists/* && gs -h | grep -w pclm
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

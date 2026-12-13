@@ -132,17 +132,72 @@ class Jobs(unittest.TestCase):
             other = app.test_client()
             rows = other.get("/history").json["scans"]
             self.assertEqual([r["source"] for r in rows], ["Feeder", "Platen"])
+            self.assertEqual([r["pages"] for r in rows], [1, 1])
+            self.assertRegex(rows[0]["name"], r"^\d{8}-\d{6}-scan\.pdf$")
             self.assertNotIn("path", rows[0])
             link = "/history/" + rows[1]["id"]
             with other.get(link) as r:
                 self.assertEqual(r.data, self.pdf)
+                self.assertIn(rows[1]["name"], r.headers["Content-Disposition"])
+                self.assertTrue(r.headers["Content-Disposition"].startswith("attachment"))
                 self.assertTrue(r.cache_control.no_store)
+            with other.get(link + "/view") as r:
+                self.assertEqual(r.data, self.pdf)
+                self.assertTrue(r.headers["Content-Disposition"].startswith("inline"))
+                self.assertIn(rows[1]["name"], r.headers["Content-Disposition"])
+            self.assertTrue(rows[1]["thumb"])
+            with other.get(link + "/thumb") as r:
+                self.assertEqual(r.mimetype, "image/jpeg")
+                self.assertTrue(r.data.startswith(b"\xff\xd8"))
+                self.assertEqual(r.cache_control.max_age, 3600)
             clock.return_value = 1800000000 + TTL
             self.assertEqual(other.get(link).status_code, 404)
+            self.assertEqual(other.get(link + "/thumb").status_code, 404)
             self.assertEqual(len(History(tmp).entries()), 1)
             clock.return_value += 30
             self.assertEqual(other.get("/history").json["scans"], [])
             self.assertEqual(os.listdir(tmp), [])
+
+    def test_scan_name_and_pages(self):
+        from flask import Response
+        writer = PdfWriter()
+        for _ in range(3):
+            writer.add_blank_page(595, 842)
+        buf = io.BytesIO()
+        writer.write(buf)
+        with patch.dict(os.environ, TZ="UTC"), patch("app.history", None), \
+                patch("app.time.time", return_value=1797172205.5), \
+                patch("app.scan", return_value=Response(buf.getvalue(), mimetype="application/pdf")):
+            import time
+            time.tzset()
+            r = self.client.post("/scan?source=Feeder", headers=headers)
+        time.tzset()
+        self.assertEqual(r.headers["X-Scan-Pages"], "3")
+        self.assertEqual(r.headers["Content-Disposition"], 'attachment; filename="20261213-143005-scan.pdf"')
+
+    def test_scan_without_thumbnail_still_saved(self):
+        import tempfile
+        import subprocess
+        from history import History
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("history.subprocess.run", side_effect=subprocess.CalledProcessError(1, "gs")):
+            store = History(tmp)
+            key = store.save(self.pdf, "Platen", 1)
+            rows = store.entries()
+            self.assertEqual([r["id"] for r in rows], [key])
+            self.assertIsNone(rows[0]["thumb"])
+            self.assertEqual(len(os.listdir(tmp)), 1)
+
+    def test_legacy_history_files_listed(self):
+        import tempfile
+        from history import History
+        with tempfile.TemporaryDirectory() as tmp, patch("history.time.time", return_value=1800000001):
+            name = f"1800000000000-Platen-{'a'*32}.pdf"
+            with open(os.path.join(tmp, name), "wb") as out:
+                out.write(self.pdf)
+            rows = History(tmp).entries()
+            self.assertEqual(len(rows), 1)
+            self.assertIsNone(rows[0]["pages"])
 
     def test_no_failed_scans_or_prints_saved(self):
         with patch("app.history") as history, patch("app.scan", return_value=("Failed", 502)), \

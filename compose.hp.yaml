@@ -4,6 +4,7 @@ services:
     platform: linux/amd64
     environment:
       PRINTER_IP: ${PRINTER_IP:?Set PRINTER_IP to the printer IPv4 address}
+      TZ: ${TZ:-UTC}
       HP_M127FN: "1"
     ports:
       - "127.0.0.1:8080:8080"

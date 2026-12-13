@@ -93,6 +93,14 @@ Open **[Sheet Happens](http://127.0.0.1:8080)**. Compose builds from source and 
 
 Set `SCAN_HISTORY_DIR` to a dedicated writable directory to enable history. Mount a persistent volume there if scans should survive restarts. Keep it out of backups. Everyone who can open the site can download all successful scans from the last 24 hours. Print uploads are never saved to history. Direct links expire after 24 hours. While running, the service removes expired files at least once per minute and also cleans up on startup. Files downloaded to your own device are unaffected.
 
+Each entry shows a first-page thumbnail, the scan source, time, page count and file size. **View** opens the PDF in the browser's built-in viewer, **Download** saves it. Thumbnails are small JPEGs stored next to each scan and deleted with it.
+
+After a scan finishes, the page shows it with **View** and **Download** instead of downloading it automatically. The thumbnail appears there only when history is enabled.
+
+## Scan file names
+
+Scans download as `YYYYMMDD-HHMMSS-scan.pdf`, for example `20261213-143005-scan.pdf`, both right after scanning and from the history. The time comes from the server clock. Set `TZ` to your time zone (for example `TZ=Europe/Berlin`), otherwise it is UTC.
+
 ## Network and privacy
 
 There is **no built-in authentication**. Anyone who can reach the app can start scans, retrieve paper documents and use toner. Keep it on localhost or behind an authenticated reverse proxy with network restrictions. Use trusted PDFs and a trusted LAN. Traffic from the app to the device is unencrypted HTTP. Do not expose port 8080 directly to the internet.

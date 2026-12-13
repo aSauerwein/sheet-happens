@@ -1,3 +1,4 @@
+import io
 import ipaddress
 import os
 import re
@@ -6,11 +7,12 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from history import History
+from history import History, scan_name
 import hp
 import requests
 from flask import Flask, Response, request, send_file, jsonify, abort
@@ -37,26 +39,52 @@ if history:
 def list_history():
     rows = history.entries() if history else []
     response = jsonify(enabled=history is not None, scans=[
-        {key: value for key, value in row.items() if key != "path"} for row in rows
+        {key: value for key, value in row.items() if key not in ("path", "thumb")}
+        | {"thumb": row["thumb"] is not None} for row in rows
     ])
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
+def find_scan(key):
+    for row in history.entries() if history else []:
+        if row["id"] == key:
+            return row
+    abort(404)
+
+
+def send_scan_file(path, **options):
+    try:
+        response = send_file(path.resolve(), conditional=False, etag=False, **options)
+    except FileNotFoundError:
+        abort(404)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @app.get("/history/<key>")
 def download_history(key):
-    if history:
-        for row in history.entries():
-            if row["id"] == key:
-                try:
-                    response = send_file(row["path"].resolve(), mimetype="application/pdf",
-                                         as_attachment=True, download_name=f"scan-{int(row['created']*1000)}.pdf",
-                                         conditional=False, etag=False)
-                except FileNotFoundError:
-                    break
-                response.headers["Cache-Control"] = "no-store"
-                return response
-    abort(404)
+    row = find_scan(key)
+    return send_scan_file(row["path"], mimetype="application/pdf", as_attachment=True,
+                          download_name=row["name"])
+
+
+@app.get("/history/<key>/view")
+def view_history(key):
+    row = find_scan(key)
+    return send_scan_file(row["path"], mimetype="application/pdf", download_name=row["name"])
+
+
+@app.get("/history/<key>/thumb")
+def thumb_history(key):
+    row = find_scan(key)
+    if not row["thumb"]:
+        abort(404)
+    response = send_scan_file(row["thumb"], mimetype="image/jpeg")
+    # Keys are random and the file never changes; avoid refetching on every list refresh.
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
 
 
 @app.get("/")
@@ -187,6 +215,14 @@ def scan(folder):
             pass
 
 
+def count_pages(data):
+    try:
+        return len(PdfReader(io.BytesIO(data)).pages)
+    except (PyPdfError, ValueError):
+        app.logger.exception("Could not count scanned pages")
+        return None
+
+
 @app.post("/<any(scan,print):action>")
 def run(action):
     if request.headers.get("X-Printer") != "1":
@@ -198,9 +234,18 @@ def run(action):
             if action == "print":
                 return print_pdf(Path(tmp))
             result = scan(Path(tmp))
-            if history and isinstance(result, Response) and result.status_code == 200:
+            if not (isinstance(result, Response) and result.status_code == 200):
+                return result
+            created = time.time()
+            data = result.get_data()
+            pages = count_pages(data)
+            result.headers["Content-Disposition"] = f'attachment; filename="{scan_name(created)}"'
+            if pages:
+                result.headers["X-Scan-Pages"] = str(pages)
+            if history:
                 try:
-                    history.save(result.get_data(), request.args.get("source", "Platen"))
+                    key = history.save(data, request.args.get("source", "Platen"), pages, created)
+                    result.headers["X-Scan-Id"] = key
                 except OSError:
                     app.logger.exception("Could not save scan history")
                     result.headers["X-History-Error"] = "1"

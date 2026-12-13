@@ -19,12 +19,17 @@ button{color:white;background:#126756;border:0;font-weight:600}button:hover{filt
 #drop.over{background:#c9efda}button:disabled{opacity:.55;cursor:wait}output{display:block;margin:22px 4px;overflow-wrap:anywhere;white-space:pre-line}
 @media(max-width:700px){section{flex-direction:column}main{margin:2vh auto}header{padding:10px 16px}article{padding:20px}#state{font-size:12px;padding:6px 10px}}
 #history{margin-top:20px}#history h2{margin-top:0;font-size:24px}
-#history p{margin:6px 0 0;font-size:15px}#scans{list-style:none;padding:0;margin:0}
-#scans li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-top:1px solid #dfe4de}
-#scans li:first-child{margin-top:20px}#scans li:last-child{padding-bottom:0}
-#scans small{display:block;color:#59706c;margin-top:4px}
-#scans a{color:#126756;font-size:14px;font-weight:650;text-decoration:none;padding:12px;background:#eff8f3;border-radius:10px;text-align:center}
-#scans a:hover{text-decoration:underline}#empty:not(:empty){margin-top:20px;color:#59706c}
+#history p{margin:6px 0 0;font-size:15px}.scans{list-style:none;padding:0;margin:0}
+.scans li{display:flex;align-items:center;gap:16px;padding:16px 0;border-top:1px solid #dfe4de}.scans li>div{flex:1;min-width:0}
+#scans li:first-child{margin-top:20px}.scans li:last-child{padding-bottom:0}
+.scans small{display:block;color:#59706c;margin-top:4px}
+.scans .name{font:13px ui-monospace,monospace;overflow-wrap:anywhere}
+.scans nav{display:flex;flex-direction:column;gap:8px}.scans nav a{color:#126756;font-size:14px;font-weight:650;text-decoration:none;padding:10px 12px;background:#eff8f3;border-radius:10px;text-align:center;white-space:nowrap}
+.thumb{flex:none;display:block;width:64px;height:90px;border:1px solid #dfe4de;border-radius:6px;background:#f4f4ef;overflow:hidden}.thumb img{display:block;width:100%;height:100%;object-fit:cover}
+#result{background:#fff;border:1px solid #dfe4de;border-radius:22px;padding:20px;margin:0 0 20px}#result li{border:0;padding:0}
+.thumb:empty{display:grid;place-items:center;color:#59706c;font-size:12px;font-weight:650;text-decoration:none}.thumb:empty::after{content:'PDF'}
+@media(max-width:700px){.scans li{flex-wrap:wrap}.scans nav{flex-direction:row;width:100%}.scans nav a{flex:1}}
+.scans nav a:hover{text-decoration:underline}#empty:not(:empty){margin-top:20px;color:#59706c}
 output:empty{display:none}
 </style>
 <main>
@@ -47,15 +52,43 @@ output:empty{display:none}
 </article>
 </section>
 <output aria-live="polite"></output>
+<ul id="result" class="scans" hidden></ul>
 <article id="history" hidden>
 <h2>Scan history</h2>
 <p>Anyone with access to this site can download scans for 24 hours.</p>
 <div id="empty"></div>
-<ul id="scans"></ul>
+<ul id="scans" class="scans"></ul>
 </article>
 </main>
 <script>
 const $=s=>document.querySelector(s), drop=$('#drop'), files=$('#files'), log=$('output')
+function pageCount(n){return n?n+(n==1?' page':' pages'):null}
+function card({source,name,pages,details=[],view,download,thumb}){
+ const row=document.createElement('li'), label=(source==='Platen'?'Flatbed':'Document feeder')+' scan '+name
+ const preview=document.createElement('a')
+ preview.className='thumb';preview.href=view;preview.target='_blank';preview.rel='noopener'
+ preview.setAttribute('aria-label','View '+label)
+ if(thumb){const img=document.createElement('img');img.src=thumb;img.alt='';img.loading='lazy';img.onerror=()=>img.remove();preview.append(img)}
+ const info=document.createElement('div')
+ const title=document.createElement('strong')
+ title.textContent=source==='Platen'?'Flatbed':'Document feeder'
+ const meta=document.createElement('small')
+ meta.textContent=[details[0],pageCount(pages),...details.slice(1)].filter(Boolean).join(' · ')
+ const file=document.createElement('small')
+ file.className='name';file.textContent=name
+ info.append(title,meta,file)
+ const actions=document.createElement('nav')
+ const open=document.createElement('a')
+ open.href=view;open.target='_blank';open.rel='noopener';open.textContent='View ↗'
+ open.setAttribute('aria-label','View '+label)
+ const save=document.createElement('a')
+ save.href=download;save.download=name;save.textContent='Download ↓'
+ save.setAttribute('aria-label','Download '+label)
+ actions.append(open,save)
+ row.append(preview,info,actions)
+ return row
+}
+let latestUrl
 async function loadHistory(){
  try{
   const response=await fetch('./history',{cache:'no-store'})
@@ -63,23 +96,12 @@ async function loadHistory(){
   const {enabled,scans}=await response.json()
   $('#history').hidden=!enabled
   if(!enabled)return
-  const rows=scans.map(scan=>{
-   const row=document.createElement('li')
-   const info=document.createElement('div')
-   const title=document.createElement('strong')
-   title.textContent=scan.source==='Platen'?'Flatbed':'Document feeder'
-   const details=document.createElement('small')
+   const rows=scans.map(scan=>{
    const date=new Date(scan.created*1000)
    const size=scan.size<1048576?Math.ceil(scan.size/1024)+' KB':(scan.size/1048576).toFixed(1)+' MB'
-   details.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+' · '+size
-   info.append(title,details)
-   const link=document.createElement('a')
-   link.href='./history/'+scan.id
-   link.textContent='Download PDF ↓'
-   link.setAttribute('aria-label','Download '+title.textContent+' PDF from '+date.toLocaleString())
-   link.download=''
-   row.append(info,link)
-   return row
+   const url='./history/'+scan.id
+   return card({source:scan.source,name:scan.name,pages:scan.pages,view:url+'/view',download:url,
+    thumb:scan.thumb&&url+'/thumb',details:[date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}),size]})
   })
   $('#scans').replaceChildren(...rows)
   $('#empty').textContent=rows.length?'':'No scans in the last 24 hours.'
@@ -101,6 +123,10 @@ function busy(value){
  drop.disabled=value
  scanButtons.forEach(button=>button.disabled=value)
 }
+function localName(){
+ const d=new Date(),p=n=>String(n).padStart(2,'0')
+ return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+'-scan.pdf'
+}
 async function run(list,source){
  if(drop.disabled)return
  busy(true)
@@ -115,12 +141,17 @@ async function run(list,source){
    const r=await fetch(file?'./print':'./scan?source='+source,{method:'POST',headers,body:file})
    if(!r.ok)throw Error(r.status===500?'Job failed. Check printer.':await r.text())
    if(!file){
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(await r.blob());a.download='scan-'+Date.now()+'.pdf';a.click()
-    setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+    const match=(r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)
+    const name=match?match[1]:localName(), id=r.headers.get('X-Scan-Id')
+    if(latestUrl)URL.revokeObjectURL(latestUrl)
+    latestUrl=URL.createObjectURL(await r.blob())
+    const pages=+r.headers.get('X-Scan-Pages')
+    $('#result').replaceChildren(card({source,name,pages,view:latestUrl,download:latestUrl,
+     thumb:id&&'./history/'+id+'/thumb',details:['Just now']}))
+    $('#result').hidden=false
     loadHistory()
    }
-   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Sent to printer\n':r.headers.has('X-History-Error')?'PDF downloaded, but history could not be saved':'PDF downloaded')
+   log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,file?'Sent to printer\n':r.headers.has('X-History-Error')?'Scan ready, but history could not be saved':'Scan ready')
   }
  }catch(e){log.textContent=log.textContent.replace(/(Scanning|Sending)…$/,e.message)}
  finally{busy(false);refresh()}
