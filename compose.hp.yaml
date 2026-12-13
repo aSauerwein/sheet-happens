@@ -1,6 +1,6 @@
 services:
   sheet-happens:
-    image: ghcr.io/asauerwein/sheet-happens:0.4.0@sha256:51c033014a571124b8bf60f583954f2717e3cdf1e8bea36a40cc29c22e989699
+    image: ghcr.io/asauerwein/sheet-happens:0.5.0@sha256:80495252bbdddddfab59c949a9e0f3dad6d5d69f9b0f9e27af1ad5c12071e3ed
     platform: linux/amd64
     environment:
       PRINTER_IP: ${PRINTER_IP:?Set PRINTER_IP to the printer IPv4 address}
